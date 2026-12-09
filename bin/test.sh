@@ -2,6 +2,22 @@
 set -e
 set -o pipefail
 
+: ${CC:=mpicc}
+: ${UV:=uv}
+: "${GIT:=git}"
+: ${CMAKE:=cmake}
+: ${FC:=gfortran}
+: ${MPIRUN:=mpirun}
+: ${MPIOPTS:=}
+: ${NP:=4}
+: ${TEMP_TEMPLATE:="parrsb.$(date +%m_%d_%y_%H_%M_%S)_XXXXXXXX"}
+: ${VERBOSE=-vv}
+
+
+############################
+# Don't touch what follows #
+############################
+
 usage() {
   cat <<'EOF'
 Usage: bash bin/test.sh [OPTIONS]
@@ -12,10 +28,16 @@ Options:
   --temp-dir DIR      Create a unique temporary directory inside DIR.
                       Creates DIR if needed. Defaults to mktemp's location.
   -h, --help          Show this help and exit.
+
+Environment: 
+  VERBOSE             uv install verbosity (default: vv). Set to empty for normal output.
+  TEMP_TEMPLATE       Temporary directory name template, ending in at least six Xs.
+		      Default: parrsb.$(date +%m_%d_%y_%H_%M_%S)_XXXXXXXX
 EOF
 }
 
-TEMP_PARENT=
+# if supplied, --temp-dir overrides the default temporary directory
+TEMP_PARENT=${TMPDIR:-/tmp}
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -39,25 +61,17 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-: ${CC:=mpicc}
-: ${UV:=uv}
-: ${CMAKE:=cmake}
-: ${FC:=gfortran}
-: ${MPIRUN:=mpirun}
-: ${MPIOPTS:=}
-: ${NP:=4}
+mkdir -p -- "$TEMP_PARENT"
+TEMP_PARENT=$(cd -- "$TEMP_PARENT" && pwd -P)
+WRK_DIR=$(mktemp -d "${TEMP_PARENT}/${TEMP_TEMPLATE}")
 
-############################
-# Don't touch what follows #
-############################
-TEMP_TEMPLATE="parrsb.$(date +%m_%d_%y_%H_%M_%S)_XXXXXXXX"
-if [ -n "$TEMP_PARENT" ]; then
-  mkdir -p -- "$TEMP_PARENT"
-  TEMP_PARENT=$(cd -- "$TEMP_PARENT" && pwd -P)
-  WRK_DIR=$(mktemp -d "${TEMP_PARENT}/${TEMP_TEMPLATE}")
-else
-  WRK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/${TEMP_TEMPLATE}")
-fi
+#if [ -n "$TEMP_PARENT" ]; then
+#  mkdir -p -- "$TEMP_PARENT"
+#  TEMP_PARENT=$(cd -- "$TEMP_PARENT" && pwd -P)
+#  WRK_DIR=$(mktemp -d "${TEMP_PARENT}/${TEMP_TEMPLATE}")
+#else
+#  WRK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/${TEMP_TEMPLATE}")
+#fi
 VENV=${WRK_DIR}/.venv
 NEK5K_DIR=${WRK_DIR}/Nek5000
 GSLIB_DIR=${WRK_DIR}/gslib
@@ -72,7 +86,7 @@ function build_genbox() {
   fi
 
   if [ ! -d ${NEK5K_DIR} ]; then
-    git clone https://github.com/Nek5000/Nek5000.git ${NEK5K_DIR}
+    "${GIT}" clone https://github.com/Nek5000/Nek5000.git ${NEK5K_DIR}
   fi
 
   # We have to change directory due to the way makenek script is written.
@@ -107,13 +121,13 @@ function init_venv() {
 }
 
 function build_gslib() {
-  git clone https://github.com/thilinarmtb/gslib.git ${GSLIB_DIR}
-  cmake -B ${GSLIB_DIR}/build -S ${GSLIB_DIR} -DCMAKE_INSTALL_PREFIX=${VENV}
-  cmake --build ${GSLIB_DIR}/build --target install
+  "${GIT}" clone https://github.com/thilinarmtb/gslib.git ${GSLIB_DIR}
+  "${CMAKE}" -B ${GSLIB_DIR}/build -S ${GSLIB_DIR} -DCMAKE_INSTALL_PREFIX=${VENV}
+  "${CMAKE}" --build ${GSLIB_DIR}/build --target install
 }
 
 function build_parrsb() {
-  git clone https://github.com/thilinarmtb/parRSB.git ${PARRSB_DIR}
+  "${GIT}" clone https://github.com/thilinarmtb/parRSB.git ${PARRSB_DIR}
   CC=${CC} ${CMAKE} -B ${PARRSB_DIR}/build -S ${PARRSB_DIR} \
     -DCMAKE_INSTALL_PREFIX=${VENV} -Dgs_DIR=${VENV}/lib/cmake/gs
   ${CMAKE} --build ${PARRSB_DIR}/build --target install
@@ -121,19 +135,15 @@ function build_parrsb() {
 
 function build_parrsb_py() {
   ${UV} pip install --python "${VENV}/bin/python" \
-    --reinstall --no-cache . \
+    ${VERBOSE:+"$VERBOSE"} .\
     -Ccmake.define.parRSB_DIR="${VENV}/lib/cmake/parRSB"
 }
-
-#function build_parrsb_py() {
-#  ${UV} pip install . --target ${VENV} -vv \
-#    -Ccmake.define.parRSB_DIR=${VENV}/lib/cmake/parRSB
-#}
 
 #############
 # Run tests #
 #############
 function run_tests() {
+  export PATH="${VENV}/bin:$PATH"
   export LD_LIBRARY_PATH="${VENV}/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
   export DYLD_LIBRARY_PATH="${VENV}/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
 
@@ -143,21 +153,6 @@ function run_tests() {
       "${path}" "${WRK_DIR}/${file/.py/}"
   done
 }
-
-#function run_tests() {
-#  source ${VENV}/bin/activate
-#
-#  export LD_LIBRARY_PATH=${VENV}/lib:${LD_LIBRARY_PATH}
-#  export DYLD_LIBRARY_PATH=${VENV}/lib:${DYLD_LIBRARY_PATH}
-
-#  for path in `ls ./tests/*.py`; do
-#    file=$(basename ${path})
-#    ${MPIRUN} ${MPIOPTS} -np ${NP} ${UV} run --active --python ${VENV} \
-#      ${path} ${WRK_DIR}/${file/.py/}
-#  done
-
- # deactivate
-#}
 
 GREEN='\033[0;32m'
 RESET='\033[0m'
@@ -178,4 +173,3 @@ build_genbox
 build_meshes
 run_tests
 echo -e "${GREEN}Tests passed.${RESET}"
-
