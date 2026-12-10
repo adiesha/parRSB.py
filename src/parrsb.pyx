@@ -9,6 +9,10 @@ from parrsb cimport parrsb_conn_mesh, parrsb_read_mesh
 
 import numpy as np
 
+cdef inline int check_error(bint failed, object exc_type, str message):
+    if failed:
+        raise exc_type(message)
+    return 0
 
 cdef void *parrsb_py_malloc(size_t item_size, size_t count) except *:
     cdef void *ptr
@@ -79,15 +83,11 @@ cdef class Mesh:
             <cython.char *>filename,
             self.c.ob_mpi,
         )
+        
+        check_error(err != 0, RuntimeError, f"parrsb_read_mesh() failed with error = {err} while trying to read mesh {name}")
 
-        if err != 0:
-            raise RuntimeError(
-                f"parrsb_read_mesh() failed with error = {err} while trying to read mesh {name}"
-            )
-
-        if self.nv != 8:
-            raise RuntimeError("Only 3D meshes are supported!")
-
+        check_error(self.nv != 8, RuntimeError, "Only 3D meshes are supported!")
+        
         self.ndim = 3
         self.vl = <long long *>parrsb_py_malloc(
             cython.sizeof(cython.longlong),
@@ -129,47 +129,52 @@ cdef class Mesh:
             dtype=np.float64,
         )
 
-        if coord_array.ndim != 3:
-            raise ValueError("coord must have shape (nel, nv, ndim)")
+        check_error(coord_array.ndim != 3, ValueError,"coord must have shape (nel, nv, ndim")
 
         nel, nv, ndim = coord_array.shape
 
-        if ndim != 3:
-            raise ValueError("Only ndim=3 is supported")
+        check_error(ndim != 3, ValueError, "Only ndim=3 is supported")
 
-        if nv != 8:
-            raise ValueError(
-                "coord must have eight vertices per element for ndim=3"
-            )
+        check_error(
+            nv != 8,
+            ValueError,
+            "coord must have eight vertices per element for ndim=3",
+        )
 
-        if not np.isfinite(coord_array).all():
-            raise ValueError("coord must contain only finite values")
+        check_error(
+            not np.isfinite(coord_array).all(),
+            ValueError,
+            "coord must contain only finite values",
+        )
 
         bcs_array = (
             np.empty((0, 4), dtype=np.longlong)
             if bcs is None else np.asarray(bcs)
         )
 
-        if bcs_array.ndim != 2 or bcs_array.shape[1] != 4:
-            raise ValueError(
-                "bcs must have shape (nbcs, 4)"
-            )
+        check_error(
+            bcs_array.ndim != 2 or bcs_array.shape[1] != 4,
+            ValueError,
+            "bcs must have shape (nbcs, 4)",
+        )
 
         nbcs = bcs_array.shape[0]
 
         if bcs_array.size:
-            if bcs_array.dtype.kind not in ("i", "u"):
-                raise TypeError("bcs must contain integers")
+            check_error(
+                bcs_array.dtype.kind not in ("i", "u"),
+                TypeError,
+                "bcs must contain integers",
+            )
 
             limits = np.iinfo(np.longlong)
 
-            if (
+            check_error(
                 int(bcs_array.min()) < limits.min
-                or int(bcs_array.max()) > limits.max
-            ):
-                raise OverflowError(
-                    "bcs values must fit in C long long"
-                )
+                or int(bcs_array.max()) > limits.max,
+                OverflowError,
+                "bcs values must fit in C long long",
+            )
 
         bcs_array = np.ascontiguousarray(
             bcs_array,
@@ -193,11 +198,12 @@ cdef class Mesh:
 
         if coord_nbytes != 0:
             mesh.coord = <double *>malloc(coord_nbytes)
-
-            if mesh.coord == NULL:
-                raise MemoryError(
-                    "Could not allocate mesh coordinates"
-                )
+            
+            check_error(
+                mesh.coord == NULL,
+                MemoryError,
+                "Could not allocate mesh coordinates",
+            )
 
             memcpy(
                 mesh.coord,
@@ -208,10 +214,11 @@ cdef class Mesh:
         if bcs_nbytes != 0:
             mesh.bcs = <long long *>malloc(bcs_nbytes)
 
-            if mesh.bcs == NULL:
-                raise MemoryError(
-                    "Could not allocate periodic faces"
-                )
+            check_error(
+                mesh.bcs == NULL,
+                MemoryError,
+                "Could not allocate periodic faces",
+            )
 
             memcpy(
                 mesh.bcs,
@@ -254,10 +261,11 @@ cdef class Mesh:
         if not self.is_connectivity_valid:
             err = self._parrsb_conn_mesh()
 
-            if err != 0:
-                raise RuntimeError(
-                    f"parrsb_conn_mesh() failed with error = {err}"
-                )
+            check_error(
+                err != 0,
+                RuntimeError,
+                f"parrsb_conn_mesh() failed with error = {err}",
+            )
 
         opts_ = Options() if opts is None else opts
 
@@ -269,8 +277,11 @@ cdef class Mesh:
         if part_nbytes != 0:
             part = <int *>malloc(part_nbytes)
 
-            if part == NULL:
-                raise MemoryError("Could not allocate partition output")
+            check_error(
+                part == NULL,
+                MemoryError,
+                "Could not allocate partition output",
+            )
 
         try:
             err = parrsb_part_mesh(
@@ -283,10 +294,11 @@ cdef class Mesh:
                 self.c.ob_mpi,
             )
 
-            if err != 0:
-                raise RuntimeError(
-                    f"parrsb_part_mesh() failed with error = {err}"
-                )
+            check_error(
+                err != 0,
+                RuntimeError,
+                f"parrsb_part_mesh() failed with error = {err}",
+            )
 
             arr = np.zeros(self.nel, dtype=np.int32)
 
@@ -301,16 +313,20 @@ cdef class Mesh:
         """Compute and store connectivity collectively using the given tolerance."""
         cdef int err = self._parrsb_conn_mesh(tol)
 
-        if err != 0:
-            raise RuntimeError(
-                f"parrsb_conn_mesh() failed with error = {err}"
-            )
+        check_error(
+            err != 0,
+            RuntimeError,
+            f"parrsb_conn_mesh() failed with error = {err}",
+        )
 
     @property
     def vertices(self):
         """Return a copy of stored vertex IDs; connectivity must be computed first."""
-        if not self.is_connectivity_valid:
-            raise RuntimeError("Connectivity has not been computed successfully")
+        check_error(
+            not self.is_connectivity_valid,
+            RuntimeError,
+            "Connectivity has not been computed successfully",
+        )
 
         arr = np.zeros(
             (self.nel, self.nv),
