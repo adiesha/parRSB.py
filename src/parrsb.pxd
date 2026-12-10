@@ -30,7 +30,7 @@ cdef extern from "parrsb.h":
 
     # Partition a SEM mesh read with parrsb_read_mesh()
     int parrsb_part_mesh(int *part, const long long *const vtx,
-                         const double *const xyz, 
+                         const double *const xyz,
                          const int nel, const int nv,
                          const parrsb_options_t options, MPI_Comm comm)
 

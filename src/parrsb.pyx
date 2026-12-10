@@ -9,23 +9,17 @@ from parrsb cimport parrsb_conn_mesh, parrsb_read_mesh
 import numpy as np
 
 
-cdef void *_checked_malloc(size_t item_size, size_t count) except *:
+cdef void *parrsb_py_malloc(size_t item_size, size_t count) except *:
     cdef void *ptr
     cdef size_t max_size = <size_t>-1
 
     if count == 0:
         return NULL
 
-    if item_size == 0:
-        raise ValueError("item_size must be positive")
-
-    if count > max_size // item_size:
-        raise OverflowError("Requested allocation is too large")
-
     ptr = malloc(count * item_size)
 
     if ptr == NULL:
-        raise MemoryError("Could not allocate memory")
+        raise MemoryError(f"Could not allocate memory: count {count}, item_size {item_size}")
 
     return ptr
 
@@ -48,7 +42,7 @@ cdef class Mesh:
     cdef long long *bcs
     cdef long long *vl
     cdef double *coord
-    cdef bint _connectivity_valid
+    cdef bint is_connectivity_valid
     cdef public MPI.Comm c
 
     def __cinit__(self, *args, **kwargs):
@@ -62,7 +56,7 @@ cdef class Mesh:
         self.vl = NULL
         self.coord = NULL
         self.c = None
-        self._connectivity_valid = False
+        self.is_connectivity_valid = False
 
     def __init__(self, str name, MPI.Comm comm not None):
         """Read a mesh from a file using its filename prefix."""
@@ -87,14 +81,14 @@ cdef class Mesh:
 
         if err != 0:
             raise RuntimeError(
-                f"parrsb_read_mesh() failed with error = {err}"
+                f"parrsb_read_mesh() failed with error = {err} while trying to read mesh {name}"
             )
 
         if self.nv != 8:
             raise RuntimeError("Only 3D meshes are supported!")
 
         self.ndim = 3
-        self.vl = <long long *>_checked_malloc(
+        self.vl = <long long *>parrsb_py_malloc(
             cython.sizeof(cython.longlong),
             int(self.nel) * int(self.nv),
         )
@@ -224,7 +218,7 @@ cdef class Mesh:
                 bcs_nbytes,
             )
 
-        mesh.vl = <long long *>_checked_malloc(
+        mesh.vl = <long long *>parrsb_py_malloc(
             cython.sizeof(cython.longlong),
             int(mesh.nel) * int(mesh.nv),
         )
@@ -235,7 +229,7 @@ cdef class Mesh:
     cdef _parrsb_conn_mesh(self, double tol=0.2):
         cdef int err
 
-        self._connectivity_valid = False
+        self.is_connectivity_valid = False
         err = parrsb_conn_mesh(
             self.vl,
             self.coord,
@@ -246,7 +240,7 @@ cdef class Mesh:
             tol,
             self.c.ob_mpi,
         )
-        self._connectivity_valid = err == 0
+        self.is_connectivity_valid = err == 0
         return err
 
     def partition(self, Options opts=None):
@@ -256,7 +250,7 @@ cdef class Mesh:
         """
         cdef int err
 
-        if not self._connectivity_valid:
+        if not self.is_connectivity_valid:
             err = self._parrsb_conn_mesh()
 
             if err != 0:
@@ -314,7 +308,7 @@ cdef class Mesh:
     @property
     def vertices(self):
         """Return a copy of stored vertex IDs; connectivity must be computed first."""
-        if not self._connectivity_valid:
+        if not self.is_connectivity_valid:
             raise RuntimeError("Connectivity has not been computed successfully")
 
         arr = np.zeros(
@@ -394,4 +388,3 @@ cdef class Mesh:
         free(self.bcs)
         free(self.coord)
         free(self.vl)
-
