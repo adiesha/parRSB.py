@@ -1,5 +1,6 @@
 cimport cython
 cimport mpi4py.MPI as MPI
+cimport mpi4py.libmpi as libmpi
 
 from libc.stddef cimport size_t
 from libc.stdlib cimport free, malloc
@@ -388,3 +389,7 @@ cdef class Mesh:
         free(self.bcs)
         free(self.coord)
         free(self.vl)
+        cdef int finalized
+        if self.c is not None and self.c.ob_mpi != libmpi.MPI_COMM_NULL:
+            if libmpi.MPI_Finalized(&finalized) == libmpi.MPI_SUCCESS and not finalized:
+                self.c.Free()
