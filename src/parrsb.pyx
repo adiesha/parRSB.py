@@ -64,16 +64,45 @@ cdef class Mesh:
         self.is_connectivity_valid = False
 
     def __init__(self, str name, MPI.Comm comm not None):
-        """Read a mesh from a file using its filename prefix."""
+        """Collectively load or replace the mesh on the same set of ranks."""
+        cdef Mesh replacement
         cdef bytes filename
-        cdef int err
+        cdef int relation
 
         if self.c is not None:
-            raise RuntimeError("Mesh is already initialized")
+            relation = self.c.Compare(comm)
+            check_error(relation == libmpi.MPI_UNEQUAL, ValueError,
+                        "Reload requires the same participating MPI ranks")
 
-        self.c = comm.Dup()
-        filename = name.encode("utf-8") + b"\x00"
+        # Agree on local preparation before entering the collective reader.
+        ready = False
+        try:
+            replacement = Mesh.__new__(Mesh)
+            filename = name.encode("utf-8") + b"\x00"
+            check_error(b"\x00" in filename[:-1], ValueError,
+                        "Mesh filename contains a null byte")
+            ready = True
+        finally:
+            ready_count = comm.allreduce(int(ready))
+        check_error(ready_count != comm.size, RuntimeError,
+                    "Another rank could not prepare the mesh load")
 
+        replacement.c = comm.Dup()
+        try:
+            ready = False
+            try:
+                replacement._load_file(filename, name)
+                ready = True
+            finally:
+                ready_count = comm.allreduce(int(ready))
+            check_error(ready_count != comm.size, RuntimeError,
+                        "Another rank could not load the mesh")
+            self._swap_state(replacement)
+        finally:
+            replacement._release()
+
+    cdef void _load_file(self, bytes filename, str name) except *:
+        cdef int err
         err = parrsb_read_mesh(
             &self.nel,
             &self.nv,
@@ -92,6 +121,19 @@ cdef class Mesh:
         self.vl = <long long *>parrsb_py_malloc(
             cython.sizeof(cython.longlong),
             int(self.nel) * int(self.nv),
+        )
+
+    cdef void _swap_state(self, Mesh other) noexcept:
+        self.coord, other.coord = other.coord, self.coord
+        self.bcs, other.bcs = other.bcs, self.bcs
+        self.vl, other.vl = other.vl, self.vl
+        self.nel, other.nel = other.nel, self.nel
+        self.nv, other.nv = other.nv, self.nv
+        self.nbcs, other.nbcs = other.nbcs, self.nbcs
+        self.ndim, other.ndim = other.ndim, self.ndim
+        self.c, other.c = other.c, self.c
+        self.is_connectivity_valid, other.is_connectivity_valid = (
+            other.is_connectivity_valid, self.is_connectivity_valid
         )
 
     @staticmethod
@@ -401,11 +443,18 @@ cdef class Mesh:
     def num_periodic_faces(self):
         return self.nbcs
 
-    def __dealloc__(self):
+    cdef void _release(self) except *:
+        cdef int finalized
         free(self.bcs)
         free(self.coord)
         free(self.vl)
-        cdef int finalized
+        self.bcs = NULL
+        self.coord = NULL
+        self.vl = NULL
         if self.c is not None and self.c.ob_mpi != libmpi.MPI_COMM_NULL:
             if libmpi.MPI_Finalized(&finalized) == libmpi.MPI_SUCCESS and not finalized:
                 self.c.Free()
+        self.c = None
+
+    def __dealloc__(self):
+        self._release()

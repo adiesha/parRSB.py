@@ -25,3 +25,22 @@ if __name__ == "__main__":
 
     nbcs = comm.allreduce(m.num_periodic_faces, op=MPI.SUM)
     assert nbcs == 6 * 8 * 8
+
+    coordinates = m.coordinates
+    original_comm = m.c
+    try:
+        m.__init__("\0" if comm.rank == 0 else sys.argv[1], comm)
+    except (ValueError, RuntimeError):
+        pass
+    else:
+        raise AssertionError("Expected reload to fail on every rank")
+    assert m.c is original_comm
+    np.testing.assert_array_equal(m.coordinates, coordinates)
+
+    m.__init__(sys.argv[1], comm)
+    # checking the successful reload freed the old mesh
+    assert original_comm == MPI.COMM_NULL
+    # Need to check whether the reloaded mesh has its own communicator 
+    # with the sane ranks in the same order as comm
+    assert m.c.Compare(comm) == MPI.CONGRUENT
+    np.testing.assert_array_equal(m.coordinates, coordinates)
