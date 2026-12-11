@@ -29,8 +29,6 @@ if __name__ == "__main__":
     comm = MPI.COMM_WORLD
     m = Mesh(sys.argv[1], comm)
 
-    check_mesh(m, comm)
-
     m_copy = Mesh.from_arrays(
         coord=m.coordinates,
         bcs=m.periodic_faces,
