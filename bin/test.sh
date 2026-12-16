@@ -21,27 +21,24 @@ set -o pipefail
 usage() {
   cat <<'EOF'
 Usage: bash bin/test.sh [OPTIONS]
-
 Build dependencies and run the tests.
-
 Options:
-  --temp-dir DIR      Create a unique temporary directory inside DIR.
-                      Creates DIR if needed. Defaults to mktemp's location.
-  -h, --help          Show this help and exit.
+  -t, --temp-dir DIR	Create a unique temporary directory inside DIR.
+  			Creates DIR if needed. Defaults to mktemp's location.
+  -h, --help		Show this help and exit.
 
 Environment: 
-  VERBOSE             uv install verbosity (default: vv). Set to empty for normal output.
-  TEMP_TEMPLATE       Temporary directory name template, ending in at least six Xs.
-		      Default: parrsb.$(date +%m_%d_%y_%H_%M_%S)_XXXXXXXX
+  VERBOSE		uv install verbosity (default: vv). Set to empty for normal output.
+  TEMP_TEMPLATE       	Temporary directory name template, ending in at least six Xs.
+		      	Default: parrsb.$(date +%m_%d_%y_%H_%M_%S)_XXXXXXXX
 EOF
 }
 
 # if supplied, --temp-dir overrides the default temporary directory
 TEMP_PARENT=${TMPDIR:-/tmp}
-
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --temp-dir)
+    -t|--temp-dir)
       if [ "$#" -lt 2 ] || [ -z "$2" ] || [[ "$2" == --* ]] || [ "$2" = -h ]; then
         printf 'Error: %s requires a value.\n' "$1" >&2
         exit 1
@@ -61,17 +58,12 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
+# Creating the working directory
 mkdir -p -- "$TEMP_PARENT"
 TEMP_PARENT=$(cd -- "$TEMP_PARENT" && pwd -P)
 WRK_DIR=$(mktemp -d "${TEMP_PARENT}/${TEMP_TEMPLATE}")
 
-#if [ -n "$TEMP_PARENT" ]; then
-#  mkdir -p -- "$TEMP_PARENT"
-#  TEMP_PARENT=$(cd -- "$TEMP_PARENT" && pwd -P)
-#  WRK_DIR=$(mktemp -d "${TEMP_PARENT}/${TEMP_TEMPLATE}")
-#else
-#  WRK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/${TEMP_TEMPLATE}")
-#fi
+# Defining the auxiliary directories
 VENV=${WRK_DIR}/.venv
 NEK5K_DIR=${WRK_DIR}/Nek5000
 GSLIB_DIR=${WRK_DIR}/gslib
