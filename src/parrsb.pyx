@@ -18,13 +18,9 @@ cdef void *parrsb_py_malloc(size_t item_size, size_t count) except *:
     cdef void *ptr
     cdef size_t max_size = <size_t>-1
 
-    if count == 0:
-        return NULL
-
     ptr = malloc(count * item_size)
-
-    if ptr == NULL:
-        raise MemoryError(f"Could not allocate memory: count {count}, item_size {item_size}")
+    check_error(ptr == NULL, MemoryError,
+                f"Could not allocate memory: count {count}, item_size {item_size}");
 
     return ptr
 
@@ -52,14 +48,8 @@ cdef class Mesh:
 
     def __cinit__(self, *args, **kwargs):
         """Initialize safe defaults for either construction path."""
-        self.nel = 0
-        self.nv = 0
-        self.nbcs = 0
-        self.ndim = 0
-
-        self.bcs = NULL
-        self.vl = NULL
-        self.coord = NULL
+        self.nel = self.nv = self.nbcs = self.ndim = 0 
+        self.bcs = self.vl = self.coord = NULL
         self.c = None
         self.is_connectivity_valid = False
 
@@ -113,8 +103,8 @@ cdef class Mesh:
             self.c.ob_mpi,
         )
         
-        check_error(err != 0, RuntimeError, f"parrsb_read_mesh() failed with error = {err} while trying to read mesh {name}")
-
+        check_error(err != 0, RuntimeError,
+                    f"parrsb_read_mesh() failed with error = {err} while trying to read mesh {name}")
         check_error(self.nv != 8, RuntimeError, "Only 3D meshes are supported!")
         
         self.ndim = 3
@@ -170,30 +160,24 @@ cdef class Mesh:
             coord,
             dtype=np.float64,
         )
-
-        check_error(coord_array.ndim != 3, ValueError,"coord must have shape (nel, nv, ndim")
-
         nel, nv, ndim = coord_array.shape
-
+        check_error(coord_array.ndim != 3,
+                    ValueError,"coord must have shape (nel, nv, ndim")
         check_error(ndim != 3, ValueError, "Only ndim=3 is supported")
-
         check_error(
             nv != 8,
             ValueError,
             "coord must have eight vertices per element for ndim=3",
         )
-
         check_error(
             not np.isfinite(coord_array).all(),
             ValueError,
             "coord must contain only finite values",
         )
-
         bcs_array = (
             np.empty((0, 4), dtype=np.longlong)
             if bcs is None else np.asarray(bcs)
         )
-
         check_error(
             bcs_array.ndim != 2 or bcs_array.shape[1] != 4,
             ValueError,
@@ -201,23 +185,6 @@ cdef class Mesh:
         )
 
         nbcs = bcs_array.shape[0]
-
-        if bcs_array.size:
-            check_error(
-                bcs_array.dtype.kind not in ("i", "u"),
-                TypeError,
-                "bcs must contain integers",
-            )
-
-            limits = np.iinfo(np.longlong)
-
-            check_error(
-                int(bcs_array.min()) < limits.min
-                or int(bcs_array.max()) > limits.max,
-                OverflowError,
-                "bcs values must fit in C long long",
-            )
-
         bcs_array = np.ascontiguousarray(
             bcs_array,
             dtype=np.longlong,
@@ -238,35 +205,25 @@ cdef class Mesh:
         mesh.ndim = ndim
         mesh.nbcs = nbcs
 
-        if coord_nbytes != 0:
-            mesh.coord = <double *>malloc(coord_nbytes)
-            
-            check_error(
-                mesh.coord == NULL,
-                MemoryError,
-                "Could not allocate mesh coordinates",
-            )
+        mesh.coord = <double *>parrsb_py_malloc(
+            cython.sizeof(cython.double),
+            coord_array.size,
+        ) 
+        memcpy(
+            mesh.coord,
+            &coord_view[0, 0, 0],
+            coord_nbytes,
+        )
 
-            memcpy(
-                mesh.coord,
-                &coord_view[0, 0, 0],
-                coord_nbytes,
-            )
-
-        if bcs_nbytes != 0:
-            mesh.bcs = <long long *>malloc(bcs_nbytes)
-
-            check_error(
-                mesh.bcs == NULL,
-                MemoryError,
-                "Could not allocate periodic faces",
-            )
-
-            memcpy(
-                mesh.bcs,
-                &bcs_view[0, 0],
-                bcs_nbytes,
-            )
+        mesh.bcs = <long long *>parrsb_py_malloc(
+            cython.sizeof(cython.longlong),
+            bcs_array.size,
+        )
+        memcpy(
+            mesh.bcs,
+            &bcs_view[0, 0],
+            bcs_nbytes,
+        )
 
         mesh.vl = <long long *>parrsb_py_malloc(
             cython.sizeof(cython.longlong),
@@ -301,29 +258,18 @@ cdef class Mesh:
         cdef int err
 
         if not self.is_connectivity_valid:
-            err = self._parrsb_conn_mesh()
-
             check_error(
-                err != 0,
+                self._parrsb_conn_mesh() != 0,
                 RuntimeError,
                 f"parrsb_conn_mesh() failed with error = {err}",
             )
 
         opts_ = Options() if opts is None else opts
-
-        cdef size_t part_nbytes = (
-            int(self.nel) * cython.sizeof(cython.int)
-        )
-        cdef int *part = NULL
-
-        if part_nbytes != 0:
-            part = <int *>malloc(part_nbytes)
-
-            check_error(
-                part == NULL,
-                MemoryError,
-                "Could not allocate partition output",
-            )
+        
+        cdef int *part = <int *>parrsb_py_malloc(
+            cython.sizeof(cython.int),
+            self.nel,
+        ) 
 
         try:
             err = parrsb_part_mesh(
@@ -335,7 +281,6 @@ cdef class Mesh:
                 opts_.opts,
                 self.c.ob_mpi,
             )
-
             check_error(
                 err != 0,
                 RuntimeError,
@@ -343,7 +288,6 @@ cdef class Mesh:
             )
 
             arr = np.zeros(self.nel, dtype=np.int32)
-
             for e in range(self.nel):
                 arr[e] = part[e]
 
@@ -385,22 +329,18 @@ cdef class Mesh:
     def coordinates(self):
         """Return a copy of coordinates with shape (nel, nv, ndim)."""
         cdef double[:, :, ::1] view
-        cdef size_t nbytes
 
         arr = np.empty(
             (self.nel, self.nv, self.ndim),
             dtype=np.float64,
         )
-
         view = arr
-        nbytes = arr.nbytes
 
-        if nbytes != 0:
-            memcpy(
-                &view[0, 0, 0],
-                self.coord,
-                nbytes,
-            )
+        memcpy(
+            &view[0, 0, 0],
+            self.coord,
+            arr.nbytes,
+        )
 
         return arr
 
