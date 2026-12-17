@@ -70,7 +70,7 @@ cdef class Mesh:
             self.c.ob_mpi,
         )
         check_error(err != 0, RuntimeError,
-                    f"parrsb_read_mesh() failed with error = {err} while trying to read mesh {name}")
+                    f"parrsb_read_mesh() failed with error = {err} while trying to read mesh = {name}")
         check_error(self.nv != 8, RuntimeError, "Only 3D meshes are supported!")
         
         self.ndim = 3 if self.nv == 8 else 2
@@ -115,17 +115,7 @@ cdef class Mesh:
         )
         nel, nv, ndim = coord_array.shape
         check_error(coord_array.ndim != 3,
-                    ValueError,"coord must have shape (nel, nv, ndim")
-        check_error(ndim != 3, ValueError, "Only ndim=3 is supported")
-        check_error(
-            nv != 8,
-            ValueError,
-            "coord must have eight vertices per element for ndim=3",
-        )
-        check_error(
-            not np.isfinite(coord_array).all(),
-            ValueError,
-            "coord must contain only finite values",
+                    ValueError,"coord must have shape (nel, nv, ndim)"
         )
         bcs_array = (
             np.empty((0, 4), dtype=np.longlong)
@@ -251,7 +241,6 @@ cdef class Mesh:
     def connectivity(self, double tol):
         """Compute and store connectivity collectively using the given tolerance."""
         cdef int err = self.parrsb_conn_mesh(tol)
-
         check_error(
             err != 0,
             RuntimeError,
@@ -266,7 +255,6 @@ cdef class Mesh:
             RuntimeError,
             "Connectivity has not been computed successfully",
         )
-
         arr = np.zeros(
             (self.nel, self.nv),
             dtype=np.int64,
@@ -310,7 +298,6 @@ cdef class Mesh:
 
         view = arr
         nbytes = arr.nbytes
-
         if nbytes != 0:
             memcpy(
                 &view[0, 0],
