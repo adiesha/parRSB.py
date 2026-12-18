@@ -75,7 +75,6 @@ cdef class Mesh:
             f"parrsb_read_mesh() failed with error = {err} "
             f"while trying to read mesh = {name}",
         )
-        check_error(self.nv != 8, RuntimeError, "Only 3D meshes are supported!")
 
         self.ndim = 3 if self.nv == 8 else 2
         self.vl = <long long *>parrsb_py_malloc(
@@ -118,11 +117,6 @@ cdef class Mesh:
             dtype=np.float64,
         )
         nel, nv, ndim = coord_array.shape
-        check_error(
-            coord_array.ndim != 3,
-            ValueError,
-            "coord must have shape (nel, nv, ndim)",
-        )
         bcs_array = (
             np.empty((0, 4), dtype=np.longlong)
             if bcs is None else np.asarray(bcs)
@@ -184,7 +178,6 @@ cdef class Mesh:
 
     cdef int parrsb_py_conn_mesh(self, double tol=0.2):
         cdef int err
-
         self.is_connectivity_valid = False
         err = parrsb_conn_mesh(
             self.vl,
@@ -197,6 +190,7 @@ cdef class Mesh:
             self.c.ob_mpi,
         )
         self.is_connectivity_valid = err == 0
+
         return err
 
     def partition(self, Options opts=None):
@@ -263,7 +257,6 @@ cdef class Mesh:
             (self.nel, self.nv),
             dtype=np.int64,
         )
-
         for e in range(self.nel):
             for v in range(self.nv):
                 arr[e, v] = self.vl[e * self.nv + v]
@@ -293,20 +286,17 @@ cdef class Mesh:
     def periodic_faces(self):
         """Return a copy of periodic records with shape (nbcs, 4)."""
         cdef long long[:, ::1] view
-        cdef size_t nbytes
 
         arr = np.empty(
             (self.nbcs, 4),
             dtype=np.longlong,
         )
-
         view = arr
-        nbytes = arr.nbytes
-        if nbytes != 0:
+        if arr.size:
             memcpy(
                 &view[0, 0],
                 self.bcs,
-                nbytes,
+                arr.nbytes,
             )
 
         return arr
