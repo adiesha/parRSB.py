@@ -13,11 +13,9 @@ set -o pipefail
 : ${TEMP_TEMPLATE:="parrsb.$(date +%m_%d_%y_%H_%M_%S)_XXXXXXXX"}
 : ${VERBOSE=-vv}
 
-
 ############################
 # Don't touch what follows #
 ############################
-
 usage() {
   cat <<'EOF'
 Usage: bash bin/test.sh [OPTIONS]
