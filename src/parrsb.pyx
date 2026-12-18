@@ -15,8 +15,7 @@ cdef inline int check_error(bint failed, object exc_type, str message):
     return 0
 
 cdef void *parrsb_py_malloc(size_t item_size, size_t count) except *:
-    cdef void *ptr
-    ptr = malloc(count * item_size)
+    cdef void *ptr = malloc(count * item_size)
     check_error(ptr == NULL, MemoryError,
                 f"Could not allocate memory: count {count}, item_size {item_size}")
 
@@ -56,9 +55,6 @@ cdef class Mesh:
         cdef bytes filename = name.encode("utf-8")
         cdef int err
 
-        check_error(
-            b"\x00" in filename, ValueError, "Mesh filename contains a null byte"
-        )
         self.c = comm.Dup()
         err = parrsb_read_mesh(
             &self.nel,
@@ -200,8 +196,9 @@ cdef class Mesh:
         cdef int err
 
         if not self.is_connectivity_valid:
+            err = self.parrsb_py_conn_mesh()
             check_error(
-                self.parrsb_py_conn_mesh() != 0,
+                err != 0,
                 RuntimeError,
                 f"parrsb_conn_mesh() failed with error = {err}",
             )
@@ -317,10 +314,8 @@ cdef class Mesh:
         return self.nbcs
 
     def __dealloc__(self):
-        cdef int finalized
         free(self.bcs)
         free(self.coord)
         free(self.vl)
         if self.c is not None and self.c.ob_mpi != libmpi.MPI_COMM_NULL:
-            if libmpi.MPI_Finalized(&finalized) == libmpi.MPI_SUCCESS and not finalized:
-                self.c.Free()
+            self.c.Free()
