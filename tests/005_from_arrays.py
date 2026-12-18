@@ -6,7 +6,7 @@ from parrsb import Mesh
 
 def check_mesh(mesh, comm):
     ndim = comm.allreduce(mesh.num_dimensions, op=MPI.MIN)
-    assert ndim == 3 
+    assert ndim == 3
     ndim = comm.allreduce(mesh.num_dimensions, op=MPI.MAX)
     assert ndim == 3
 

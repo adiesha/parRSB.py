@@ -17,4 +17,3 @@ if __name__ == "__main__":
     maxv = comm.allreduce(np.max(vtx), op=MPI.MAX)
     assert minv == 1
     assert maxv == 36
-

@@ -24,4 +24,3 @@ if __name__ == "__main__":
     vertices = m.vertices
     part = m.partition()
     np.testing.assert_array_equal(m.vertices, vertices)
-
