@@ -16,11 +16,9 @@ cdef inline int check_error(bint failed, object exc_type, str message):
 
 cdef void *parrsb_py_malloc(size_t item_size, size_t count) except *:
     cdef void *ptr
-    cdef size_t max_size = <size_t>-1
-
     ptr = malloc(count * item_size)
     check_error(ptr == NULL, MemoryError,
-                f"Could not allocate memory: count {count}, item_size {item_size}");
+                f"Could not allocate memory: count {count}, item_size {item_size}")
 
     return ptr
 
@@ -48,7 +46,7 @@ cdef class Mesh:
 
     def __cinit__(self, *args, **kwargs):
         """Initialize safe defaults for either construction path."""
-        self.nel = self.nv = self.nbcs = self.ndim = 0 
+        self.nel = self.nv = self.nbcs = self.ndim = 0
         self.bcs = self.vl = self.coord = NULL
         self.c = None
         self.is_connectivity_valid = False
@@ -58,7 +56,9 @@ cdef class Mesh:
         cdef bytes filename = name.encode("utf-8")
         cdef int err
 
-        check_error(b"\x00" in filename, ValueError, "Mesh filename contains a null byte")
+        check_error(
+            b"\x00" in filename, ValueError, "Mesh filename contains a null byte"
+        )
         self.c = comm.Dup()
         err = parrsb_read_mesh(
             &self.nel,
@@ -69,10 +69,14 @@ cdef class Mesh:
             <cython.char *>filename,
             self.c.ob_mpi,
         )
-        check_error(err != 0, RuntimeError,
-                    f"parrsb_read_mesh() failed with error = {err} while trying to read mesh = {name}")
+        check_error(
+            err != 0,
+            RuntimeError,
+            f"parrsb_read_mesh() failed with error = {err} "
+            f"while trying to read mesh = {name}",
+        )
         check_error(self.nv != 8, RuntimeError, "Only 3D meshes are supported!")
-        
+
         self.ndim = 3 if self.nv == 8 else 2
         self.vl = <long long *>parrsb_py_malloc(
             cython.sizeof(cython.longlong),
@@ -114,8 +118,10 @@ cdef class Mesh:
             dtype=np.float64,
         )
         nel, nv, ndim = coord_array.shape
-        check_error(coord_array.ndim != 3,
-                    ValueError,"coord must have shape (nel, nv, ndim)"
+        check_error(
+            coord_array.ndim != 3,
+            ValueError,
+            "coord must have shape (nel, nv, ndim)",
         )
         bcs_array = (
             np.empty((0, 4), dtype=np.longlong)
@@ -151,7 +157,7 @@ cdef class Mesh:
         mesh.coord = <double *>parrsb_py_malloc(
             cython.sizeof(cython.double),
             coord_array.size,
-        ) 
+        )
         memcpy(
             mesh.coord,
             &coord_view[0, 0, 0],
@@ -176,7 +182,7 @@ cdef class Mesh:
 
         return mesh
 
-    cdef parrsb_conn_mesh(self, double tol=0.2):
+    cdef int parrsb_py_conn_mesh(self, double tol=0.2):
         cdef int err
 
         self.is_connectivity_valid = False
@@ -202,18 +208,16 @@ cdef class Mesh:
 
         if not self.is_connectivity_valid:
             check_error(
-                self.parrsb_conn_mesh() != 0,
+                self.parrsb_py_conn_mesh() != 0,
                 RuntimeError,
                 f"parrsb_conn_mesh() failed with error = {err}",
             )
 
         opts_ = Options() if opts is None else opts
-        
         cdef int *part = <int *>parrsb_py_malloc(
             cython.sizeof(cython.int),
             self.nel,
-        ) 
-
+        )
         try:
             err = parrsb_part_mesh(
                 part,
@@ -240,7 +244,7 @@ cdef class Mesh:
 
     def connectivity(self, double tol):
         """Compute and store connectivity collectively using the given tolerance."""
-        cdef int err = self.parrsb_conn_mesh(tol)
+        cdef int err = self.parrsb_py_conn_mesh(tol)
         check_error(
             err != 0,
             RuntimeError,
