@@ -75,7 +75,6 @@ cdef class Mesh:
             f"parrsb_read_mesh() failed with error = {err} "
             f"while trying to read mesh = {name}",
         )
-
         self.ndim = 3 if self.nv == 8 else 2
         self.vl = <long long *>parrsb_py_malloc(
             cython.sizeof(cython.longlong),

@@ -32,7 +32,7 @@ Environment:
 EOF
 }
 
-# if supplied, --temp-dir overrides the default temporary directory
+# If supplied, --temp-dir overrides the default temporary directory
 TEMP_PARENT=${TMPDIR:-/tmp}
 while [ "$#" -gt 0 ]; do
   case "$1" in
